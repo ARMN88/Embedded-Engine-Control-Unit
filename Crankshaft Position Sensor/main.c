@@ -44,11 +44,9 @@
 /* Private variables ---------------------------------------------------------*/
 
 TIM_HandleTypeDef htim1;
-
 USART_HandleTypeDef husart2;
 
 /* USER CODE BEGIN PV */
-GPIO_InitTypeDef cpsPulse = {0};
 
 /* USER CODE END PV */
 
@@ -69,6 +67,8 @@ uint16_t previousWidth = 0;
 uint16_t toothGap = 100;
 uint8_t teeth = 0;
 volatile uint8_t teethPerRev = 0;
+uint16_t pulseWidths[5];
+uint16_t pulseWidthArrIndex = 0;
 /* USER CODE END 0 */
 
 /**
@@ -119,11 +119,14 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* Print out the number of teeth detected between gaps (should be 28) */
+	    /* Print out the number of teeth detected between gaps (should be 28) */
 	  if(gapDetected == 1) {
 		  gapDetected = 0;
-		  char msg[32];
-		  int len = snprintf(msg, sizeof(msg), "%u\r\n", teethPerRev);
+		  uint16_t averagePulseWidth = ((uint32_t)pulseWidths[0] + pulseWidths[1] + pulseWidths[2] + pulseWidths[3] + pulseWidths[4]) / 5;
+		  uint16_t revsPerMinute = 2000000UL / averagePulseWidth;
+
+		  char msg[64];
+		  int len = snprintf(msg, sizeof(msg), "%u\r\n", revsPerMinute);
 		  HAL_USART_Transmit(&husart2, (uint8_t*)msg, len, HAL_MAX_DELAY);
 	  }
     /* USER CODE END WHILE */
@@ -300,19 +303,22 @@ void TIM1_CC_IRQHandler(void) {
 	HAL_TIM_IRQHandler(&htim1);
 }
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim) {
-  /* Calculate the gap */
+	/* Calculate the gap */
 	uint16_t capturedValue = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
 	uint16_t pulseWidth = capturedValue - previousValue;
 	toothGap = (uint32_t)pulseWidth * 100 / previousWidth;
 
-  /* If its 2.5x or bigger than the last, its a gap */
+	/* If its 2.5x or bigger than the last, its a gap */
 	if(toothGap > 250) {
-		gapDetected = 1;
 		teethPerRev = teeth;
 		teeth = 0;
+		gapDetected = 1;
+	} else {
+		pulseWidths[pulseWidthArrIndex] = pulseWidth;
+		pulseWidthArrIndex = (pulseWidthArrIndex >= 4) ? 0 : pulseWidthArrIndex + 1;
 	}
 
-  /* Update old values */
+	/* Update old values */
 	++teeth;
 	previousValue = capturedValue;
 	previousWidth = pulseWidth;
