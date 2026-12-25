@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include <math.h>
 
 /* USER CODE END Includes */
 
@@ -32,6 +33,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define R_PULLUP 15000
+#define R25      33000
+#define BETA     3993
 
 /* USER CODE END PD */
 
@@ -79,6 +83,7 @@ uint16_t pulseWidthArrIndex = 0;
 typedef struct {
     uint16_t pressure;
     uint16_t temp;
+    uint16_t throttlePosition;
 } SensorData;
 SensorData sensorData;
 /* USER CODE END 0 */
@@ -121,8 +126,7 @@ int main(void)
   HAL_NVIC_EnableIRQ(TIM1_CC_IRQn);
   HAL_TIM_IC_Start_IT(&htim1, TIM_CHANNEL_1);
 
-  /* Start conversion in DMA mode. */
-  HAL_ADC_Start_DMA(&hadc1, (uint32_t*)&sensorData, 2);
+  HAL_ADC_Start_DMA(&hadc1, (uint32_t*)&sensorData, 3);
 
   /* USER CODE END 2 */
 
@@ -136,6 +140,17 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+	  uint32_t resistance = R_PULLUP * sensorData.temp / (4095 - sensorData.temp);
+	  float temperatureK = (298 * BETA) / (298 * logf(resistance / 33000.0f) + BETA);
+	  int16_t temperatureF = (temperatureK - 273) * 1.8f + 32;
+
+	  float pressureVoltage = sensorData.pressure * 4.95f / 4095.0f;
+	  uint16_t pressurekPa = pressureVoltage * 415.32f + 90.5f;
+
+	  char msg[64];
+	  uint16_t len = snprintf(msg, sizeof(msg), "Temperature: %d\r\nPressure: %d\r\n", temperatureF, pressurekPa);
+	  HAL_USART_Transmit(&husart2, (uint8_t*)msg, len, HAL_MAX_DELAY);
+	  HAL_Delay(500);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -213,15 +228,15 @@ static void MX_ADC1_Init(void)
   hadc1.Instance = ADC1;
   hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
   hadc1.Init.Resolution = ADC_RESOLUTION_12B;
-  hadc1.Init.ScanConvMode = DISABLE;
+  hadc1.Init.ScanConvMode = ENABLE;
   hadc1.Init.ContinuousConvMode = ENABLE;
   hadc1.Init.DiscontinuousConvMode = DISABLE;
   hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
   hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
   hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
-  hadc1.Init.NbrOfConversion = 1;
+  hadc1.Init.NbrOfConversion = 3;
   hadc1.Init.DMAContinuousRequests = ENABLE;
-  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
+  hadc1.Init.EOCSelection = ADC_EOC_SEQ_CONV;
   if (HAL_ADC_Init(&hadc1) != HAL_OK)
   {
     Error_Handler();
@@ -232,6 +247,24 @@ static void MX_ADC1_Init(void)
   sConfig.Channel = ADC_CHANNEL_0;
   sConfig.Rank = 1;
   sConfig.SamplingTime = ADC_SAMPLETIME_480CYCLES;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure for the selected ADC regular channel its corresponding rank in the sequencer and its sample time.
+  */
+  sConfig.Channel = ADC_CHANNEL_1;
+  sConfig.Rank = 2;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure for the selected ADC regular channel its corresponding rank in the sequencer and its sample time.
+  */
+  sConfig.Channel = ADC_CHANNEL_8;
+  sConfig.Rank = 3;
   if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
